@@ -6,7 +6,6 @@
 package meteordevelopment.meteorclient.mixin.sodium;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.sugar.Local;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.systems.modules.render.Xray;
 import net.caffeinemc.mods.sodium.client.model.color.ColorProvider;
@@ -26,9 +25,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
-import org.spongepowered.asm.mixin.*;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -64,28 +65,23 @@ public abstract class SodiumDefaultFluidRendererMixin {
         }
     }
 
-    @ModifyReturnValue(method = "isFullBlockFluidSideVisible", at = @At("RETURN"))
-    private boolean onIsFullBlockFluidSideVisible(boolean original, BlockGetter view, BlockPos selfPos, Direction facing, FluidState fluid, @Local(name = "otherState") BlockState otherState) {
+    @ModifyReturnValue(method = "isFullBlockFluidSideVisible(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;Lnet/minecraft/world/level/material/FluidState;)Z", at = @At("RETURN"))
+    private boolean onIsFullBlockFluidSideVisible(boolean original, BlockGetter view, BlockPos selfPos, Direction facing, FluidState fluid) {
         if (original || !forceXrayFluidSides || facing.getAxis().isVertical()) return original;
-        if (!xray.isBlocked(otherState.getBlock(), null)) return false;
 
-        return !otherState.getFluidState().getType().isSame(fluid.getType());
+        return meteor$showFluidSide(view.getBlockState(selfPos.relative(facing)), fluid);
     }
 
-    @Dynamic("Backported Sodium 0.9.2 support")
-    @Group(name = "isFluidSideExposed", min = 1)
-    @ModifyReturnValue(method = "isFluidSideExposed(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/Direction;F)Z", at = @At("RETURN"))
-    private boolean onIsFluidSideExposed(boolean original, BlockState ownBlockState, BlockState neighborBlockState, Direction facing, float height) {
-        if (original || !forceXrayFluidSides || facing.getAxis().isVertical()) return original;
-        if (!xray.isBlocked(neighborBlockState.getBlock(), null)) return false;
-
-        return !neighborBlockState.getFluidState().getType().isSame(ownBlockState.getFluidState().getType());
-    }
-
-    @Group(name = "isFluidSideExposed", min = 1)
     @ModifyReturnValue(method = "isFluidSideExposed(Lnet/minecraft/client/renderer/block/BlockAndTintGetter;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;F)Z", at = @At("RETURN"))
-    private boolean onIsFluidSideExposed(boolean original, BlockAndTintGetter world, BlockState ownBlockState, BlockPos neighborPos, Direction facing, float height, @Local(name = "neighborBlockState") BlockState neighborBlockState) {
-        return onIsFluidSideExposed(original, ownBlockState, neighborBlockState, facing, height);
+    private boolean onIsFluidSideExposed(boolean original, BlockAndTintGetter world, BlockState ownBlockState, BlockPos neighborPos, Direction facing, float height) {
+        if (original || !forceXrayFluidSides || facing.getAxis().isVertical()) return original;
+
+        return meteor$showFluidSide(world.getBlockState(neighborPos), ownBlockState.getFluidState());
+    }
+
+    @Unique
+    private boolean meteor$showFluidSide(BlockState neighbor, FluidState fluid) {
+        return xray.isBlocked(neighbor.getBlock(), null) && !neighbor.getFluidState().getType().isSame(fluid.getType());
     }
 
     @Inject(method = "getUpFaceExposureByNeighbors", at = @At("HEAD"), cancellable = true)
